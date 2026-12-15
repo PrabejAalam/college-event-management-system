@@ -6,6 +6,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect x='5' y='5' width='30' height='30' rx='10' transform='rotate(45 20 20)' stroke='%233155e7' fill='none' stroke-width='5'/%3E%3Cpath d='M9 21q5-13 11 0t11-2' fill='none' stroke='%233155e7' stroke-width='5'/%3E%3C/svg%3E">
   <title>CampusLoop | College Event Management</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/features.css">
+  <script defer src="/features.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -26,6 +28,11 @@
         <a href="#organizer" data-icon="panel">Organizer</a>
       </nav>
       <span class="status" id="status" role="status">Connecting</span>
+      <div class="utilities">
+        <button id="theme" title="Toggle dark mode" aria-label="Toggle dark mode"></button>
+        <button id="inbox" aria-label="Notifications" title="Notifications"></button>
+        <button id="account">Sign in</button>
+      </div>
       <button class="primary" id="create" data-icon="plus">Create event</button>
     </div>
   </header>
@@ -70,6 +77,7 @@
       </div>
       <div id="categories" aria-label="Categories" role="group"></div>
       <div id="overview" hidden></div>
+      <div id="analytics" hidden></div>
       <div id="results"><p>Loading events…</p></div>
     </section>
   </main>

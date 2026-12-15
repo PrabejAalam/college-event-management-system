@@ -1,0 +1,7 @@
+*
+!server.js
+!services.js
+!public/
+!public/**
+!vendor/
+!vendor/**

@@ -139,6 +139,40 @@ test('CampusLoop end-to-end checks', { timeout: 20000 }, async t => {
     assert.ok((await item(alice)).ended);
   });
 
+  await t.test('student accounts, private QR codes, duplicate scans, logout and posters', async () => {
+    const user = {name:'Student',email:'demo@example.org',password:randomUUID()};
+    const getSession = async response => {
+      assert.equal(response.status,200);
+      return {cookie:response.headers.getSetCookie().find(c=>c.startsWith('session=')).split(';')[0]};
+    };
+    const owner=await getSession(await request('signup',alice,'POST',user));
+    assert.equal((await request('signup',alice,'POST',user)).status,409);
+    assert.equal((await request('login',bob,'POST',{...user,password:'incorrect'})).status,401);
+    const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,217]).toString('base64');
+    assert.equal((await request('events',admin,'POST',{...event,title:'QR Lab',poster:image})).status,200);
+    const lab = (await list(owner)).find(e=>e.title==='QR Lab');
+    assert.equal(lab.hasPoster,1);
+    assert.equal((await request('posters/'+lab.id)).status,200);
+    const path = 'events/'+lab.id;
+    assert.equal((await request(path+'/register',owner,'POST',{roll:'X101'})).status,200);
+    const pass='tickets/'+(await list(owner)).find(e=>e.id===lab.id).ticket;
+    assert.equal((await request(pass,bob)).status,404);
+    const info=await (await request(pass,owner)).json();
+    assert.equal(info.matrix.length,29);
+    assert.equal(info.arrival,null);
+    const code='CL-'+info.token;
+    const scan=who=>request(path+'/scan',who,'POST',{code});
+    assert.equal((await scan(admin)).status,404);
+    assert.equal((await request(path+'/start',admin,'PUT')).status,200);
+    assert.equal((await scan(owner)).status,403);
+    assert.equal((await scan(admin)).status,200);
+    assert.equal((await scan(admin)).status,409);
+    assert.equal((await request('logout',owner,'POST',{})).status,200);
+    assert.equal((await request(pass,owner)).status,404);
+    const restored=await getSession(await request('login',bob,'POST',user));
+    assert.ok((await (await request(pass,restored)).json()).arrival);
+  });
+
   await t.test('records survive restart, organizers can release seats and close registration', async () => {
     await stop();
     await start();

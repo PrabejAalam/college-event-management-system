@@ -87,6 +87,7 @@ async function refresh() {
   if (request !== sequence) return;
   const promoted = result.events.find(e => e.ticket && !e.position && findEvent(e.id)?.position);
   if (promoted) notify('Seat confirmed for '+promoted.title+'. Open My tickets.');
+  syncFeatures(result);
   events = result.events;
   categories = result.categories;
   clockOffset = result.now - Date.now();
@@ -117,6 +118,7 @@ function status(e) {
 }
 
 function cover(e) {
+  if(e.hasPoster) return `<img class="cover" src="/api/posters/${e.id}?v=${e.version}" alt="">`;
   return `<svg class="cover" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice"
     aria-hidden="true"><use href="/art.svg#${e.category}"></use></svg>`;
 }
@@ -183,6 +185,7 @@ function render() {
   $('overview').innerHTML = organizer && adminCode ? [
     ['Live now',active.length],['Confirmed',sum('taken')],['Waitlisted',sum('queued')],['Checked in',sum('attended')]
   ].map(([label,n])=>`<div>${label}<strong>${n}</strong></div>`).join('') : '';
+  dashboard(organizer && adminCode);
   const filtered = events.filter(e => {
     if (organizer) return true;
     if (page === 'tickets') return e.ticket;
@@ -211,6 +214,7 @@ function render() {
 
 // Dialog screens: preserve any form in progress when live updates arrive.
 function openDialog(type, id, title, html) {
+  stopCamera();
   dialog = { type, id };
   $('message').hidden = true;
   $('content').innerHTML = `<h2 id="modalTitle">${escapeText(title)}</h2>${html}`;
@@ -229,24 +233,27 @@ function details(id) {
       status(e) ? '' : `<button class="primary" data-action="register">${live(e) ? 'Join now' : 'Register for event'}</button>`;
   openDialog('details', id, e.title, `
     ${cover(e)} ${ticket}
+    ${e.ticket && !e.position ? '<div id="pass">Loading QR ticket…</div>' : ''}
     ${live(e) ? `<p><span class="onair">Live now</span> Ends at ${timeText(endTime(e))} IST</p>` : ''}
     <p class="row">${icon('calendar')} ${dateText(e.starts)} · ${timeText(e.starts)} IST</p>
     <p class="row">${icon('pin')} ${escapeText(e.venue)}</p>
     <p class="row">${icon('people')} ${e.taken} of ${e.capacity} registered ${status(e) ? ' · ' + status(e) : ''}</p>
     <p class="description">${escapeText(e.description)}</p><div class="chips">${action}
     ${endTime(e)>now() ? '<button class="secondary" data-action="calendar">Add to calendar</button>' : ''}</div>`);
+  if(e.ticket && !e.position) showTicket(e).catch(showError);
 }
 
 function register(id) {
   const e = findEvent(id);
+  if(!student && location.protocol==='https:') return studentLogin(false,id);
   const full = status(e) === 'Full';
   openDialog('register', id, (full ? 'Join waitlist · ' : 'Register for ') + e.title, `
     <p>${dateText(e.starts)} · ${timeText(e.starts)} IST</p>
     <form>
-      <label>Full name<input name="name" autocomplete="name" maxlength="70" required></label>
-      <label>College email<input type="email" name="email" autocomplete="email" maxlength="120" required></label>
+      <label>Full name<input name="name" value="${escapeText(student?.name)}" ${student?'readonly':''} autocomplete="name" maxlength="70" required></label>
+      <label>College email<input type="email" name="email" value="${escapeText(student?.email)}" ${student?'readonly':''} autocomplete="email" maxlength="120" required></label>
       <label>Roll number<input name="roll" maxlength="32" placeholder="e.g. CS24012" required></label>
-      <small>One spot per browser for this event. Your ticket will appear in My tickets on this browser.</small>
+      <small>${student?'Tickets follow your student account.':'Guest tickets stay on this browser. Sign in for access on other devices.'}</small>
       ${full ? '<p>Full event. If a seat opens, the first person waiting gets it automatically.</p><input name="queue" type="hidden" value="yes">' : ''}
       <button class="primary">${full ? 'Join waitlist' : 'Confirm registration'}</button>
     </form>`);
@@ -254,7 +261,7 @@ function register(id) {
 
 function login(next) {
   openDialog('login', null, 'Organizer access', `
-    <p>Use the organizer code shown in the terminal where you started the server.</p>
+    <p>Enter the private admin code. For a local demo, find it in the server terminal.</p>
     <form>
       <label>Organizer code<input type="password" name="code" autocomplete="off" required></label>
       <button class="primary">Unlock organizer</button>
@@ -280,6 +287,8 @@ function editor(id) {
       </div>
       <label>Duration in minutes<input name="duration" type="number" min="1" max="1440" value="${e?.duration || 120}" required></label>
       <label>Venue<input name="venue" maxlength="80" value="${escapeText(e?.venue)}" required></label>
+      <label>Event poster (optional)<input type="file" name="art" accept="image/jpeg,image/png,image/webp"></label>
+      ${e?.hasPoster ? '<label class="row"><input type="checkbox" name="clearPoster">Remove current poster</label>' : ''}
       <label>Description<textarea name="description" maxlength="1200" rows="3" required>${escapeText(e?.description)}</textarea></label>
       <label class="row"><input name="closed" type="checkbox" ${e?.closed ? 'checked' : ''}> Close registration</label>
       <button class="primary">${e ? 'Save changes' : 'Publish event'}</button>
@@ -301,6 +310,7 @@ async function roster(id) {
   openDialog('roster', id, e.title, `
     <p>${e.taken} confirmed · ${e.queued} waiting · ${e.attended} checked in</p>
     ${live(e) ? `<p><button class="tinted" data-action="admission">${e.closed ? 'Open registration' : 'Close registration'}</button></p>` : ''}
+    ${live(e) ? '<button class="primary" data-action="scan">Scan ticket</button>' : ''}
     <button class="secondary" data-action="print">Print report</button>
     ${people.length ? '<button class="secondary" data-action="export">Export CSV</button>' : 'No registrations yet.'}
     ${people.length ? '<input class="lookup" type="search" placeholder="Search ticket, roll number or name" aria-label="Find participant">' : ''}
@@ -377,12 +387,22 @@ function exportCSV() {
 async function submit(event) {
   event.preventDefault();
   const form = event.target;
-  const button = form.querySelector('button');
+  const button = form.querySelector('button[type=submit]') || form.querySelector('button');
   const values = Object.fromEntries(new FormData(form));
   const { type, id, next, version } = dialog;
   button.disabled = true;
   $('error').hidden = true;
   try {
+    if (type==='signin' || type==='signup') {
+      await api(type==='signup'?'signup':'login','POST',{...values,importTickets:!!values.importTickets},'');
+      $('modal').close();
+      adminCode='';
+      await refresh();
+      localStorage.setItem('authChanged',Date.now());
+      if(id) register(id);
+      else location.hash='tickets';
+      return;
+    }
     if (type === 'login') {
       const code = values.code.trim();
       if (!code || !(await api('events', 'GET', undefined, code)).admin) throw new Error('Enter the organizer code.');
@@ -399,6 +419,9 @@ async function submit(event) {
       details(id);
     }
     if (type === 'edit') {
+      if(values.art?.size) values.poster=await posterData(values.art);
+      else if(values.clearPoster) values.poster=null;
+      delete values.art;
       values.starts = Date.parse(`${values.date}T${values.time}:00+05:30`);
       values.version = version;
       values.closed = values.closed === 'on';
@@ -418,8 +441,15 @@ async function submit(event) {
 async function handleAction(event) {
   const button = event.target.closest('[data-action]');
   if (!button) return;
-  const id = Number(button.closest('article')?.dataset.id) || dialog?.id;
+  const id = Number(button.dataset.event) || Number(button.closest('article')?.dataset.id) || dialog?.id;
   const action = button.dataset.action;
+  if(action==='scan') scanScreen(id);
+  if(action==='certificate') certificate(findEvent(id));
+  if(action==='camera') await enableCamera(id);
+  if(action==='adminLogin') login();
+  if(action==='studentLogin') studentLogin(false,id);
+  if(action==='signup') studentLogin(true,id);
+  if(action==='logout') await signOut();
   if (action === 'calendar') downloadCalendar(findEvent(id));
   if (action === 'print') printReport(findEvent(id),dialog.people);
   if (action === 'start' || action === 'end') {
@@ -466,6 +496,8 @@ $('jumpLive').onclick = () => $('liveEvents').scrollIntoView({behavior:'smooth'}
 $('close').onclick = () => $('modal').close();
 $('modal').onclose = () => {
   if (!$('modal').open) {
+    stopCamera();
+    ticketData=null;
     dialog = null;
     $('content').replaceChildren();
     $('report').replaceChildren();
@@ -497,12 +529,16 @@ for (const mode of ['grid', 'list']) {
 }
 window.addEventListener('hashchange', navigate);
 window.addEventListener('storage', event => {
+  if(event.key==='authChanged') {
+    $('modal').close(); adminCode=''; refresh().catch(showError);
+  }
   if (event.key === 'saved') {
     saved = JSON.parse(event.newValue || '[]');
     render();
   }
 });
 
+setupFeatures();
 // EventSource reconnects automatically if the server restarts.
 navigate();
 const stream = new EventSource('/api/updates');
@@ -526,6 +562,10 @@ setInterval(() => {
   const time = now();
   if (events.some(e => (e.starts > lastCheck && e.starts <= time) || (endTime(e)>lastCheck && endTime(e)<=time)) ||
       localISO(time).slice(0, 10) !== localISO(lastCheck).slice(0, 10)) {
+    for (const e of events) {
+      if (e.starts>lastCheck && live(e)) recordActivity(e.title+' is live at '+e.venue);
+    }
+    refresh().catch(showError);
     render();
     if (dialog?.type === 'details') details(dialog.id);
     if (dialog?.type === 'roster') roster(dialog.id).catch(showError);

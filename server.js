@@ -9,6 +9,8 @@ const categories = ['Technology', 'Music', 'Sports', 'Arts', 'Business', 'Worksh
 const files = {
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
+  '/features.js': ['features.js','text/javascript'],
+  '/features.css': ['features.css','text/css'],
   '/app.js': ['app.js', 'text/javascript'],
   '/art.svg': ['art.svg', 'image/svg+xml']
 };
@@ -110,7 +112,7 @@ async function readJSON(req) {
   req.setEncoding('utf8');
   for await (const part of req) {
     body += part;
-    check(body.length < 16000, 'Request too large.', 413);
+    check(body.length < 740000, 'Request too large.', 413);
   }
   try {
     const value = JSON.parse(body || '{}');
@@ -119,8 +121,9 @@ async function readJSON(req) {
   check(false, 'Invalid form data.');
 }
 
-function createApp(filename, organizerCode) {
+function createApp(filename, organizerCode, host = '') {
   const db = openDatabase(filename);
+  const features = require('./services')(db,check,field,Boolean(host));
   const streams = new Set();
   const heartbeat = setInterval(() => {
     for (const client of streams) client.write(': connected\n\n');
@@ -142,7 +145,7 @@ function createApp(filename, organizerCode) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'");
     try {
-      check(/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host || ''), 'Use localhost.', 403);
+      check(host ? req.headers.host === host : /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host || ''), 'Use localhost.', 403);
       if (method === 'GET' && Object.hasOwn(files, route)) {
         const [name, type] = files[route];
         const contents = readFileSync(path.join(__dirname, 'public', name));
@@ -161,13 +164,16 @@ function createApp(filename, organizerCode) {
       let visitor = /(?:^|; *)visitor=([a-f0-9-]{36})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
       if (!visitor) {
         visitor = randomUUID();
-        res.setHeader('Set-Cookie', `visitor=${visitor}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
+        res.setHeader('Set-Cookie', `visitor=${visitor}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${host ? '; Secure' : ''}`);
       }
+      const guest = visitor;
+      const user = features.current(req);
+      if (user) visitor=user.key;
       const admin = Boolean(organizerCode) && req.headers.authorization === 'Bearer ' + organizerCode;
       check(!req.headers.authorization || admin, 'Incorrect or expired organizer code.', 401);
 
       if (method === 'GET' && route === '/api/events') {
-        const events = db.prepare(`SELECT e.*, count(r.id)-coalesce(sum(r.waiting),0) AS taken,
+        const events = db.prepare(`SELECT e.*, EXISTS(SELECT 1 FROM posters WHERE event_id=e.id) AS hasPoster, count(r.id)-coalesce(sum(r.waiting),0) AS taken,
           coalesce(sum(r.waiting),0) AS queued, count(r.arrival) AS attended,
           max(CASE WHEN r.visitor = ? THEN r.arrival END) AS checkedIn,
           max(CASE WHEN r.visitor = ? AND r.waiting=1 THEN
@@ -176,9 +182,18 @@ function createApp(filename, organizerCode) {
           max(CASE WHEN r.visitor = ? THEN r.id END) AS ticket
           FROM events e LEFT JOIN registrations r ON r.event_id = e.id
           GROUP BY e.id ORDER BY e.starts, e.id`).all(visitor, visitor, visitor);
-        return send({ events, categories, admin, now: Date.now() });
+        return send({ events, categories, admin, student:user ? {name:user.name,email:user.email} : null, now: Date.now() });
       }
 
+      const ticket=route.match(/^\/api\/tickets\/(\d+)$/);
+      if (method==='GET' && ticket) return send(features.ticket(Number(ticket[1]),visitor));
+      const poster=route.match(/^\/api\/posters\/(\d+)$/);
+      if (method==='GET' && poster) {
+        const result=db.prepare('SELECT image FROM posters WHERE event_id=?').get(Number(poster[1]));
+        check(result,'Poster missing.',404);
+        res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'private, max-age=86400'});
+        return res.end(result.image);
+      }
       const roster = route.match(/^\/api\/events\/(\d+)\/roster$/);
       if (method === 'GET' && roster) {
         check(admin, 'Organizer access required.', 403);
@@ -189,9 +204,20 @@ function createApp(filename, organizerCode) {
       if (method === 'GET') return send({ error: 'Page not found.' }, 404);
       check(req.headers['content-type'] === 'application/json', 'JSON required.', 415);
       if (req.headers.origin) {
-        check(req.headers.origin === 'http://' + req.headers.host, 'Request denied.', 403);
+        check(req.headers.origin === (host ? 'https://' : 'http://') + req.headers.host, 'Request denied.', 403);
       }
       const input = await readJSON(req);
+      if(method==='POST' && ['/api/signup','/api/login','/api/logout'].includes(route)) {
+        await features.account(route,req,res,input,guest);
+        return send({ok:true});
+      }
+      const scan=route.match(/^\/api\/events\/(\d+)\/scan$/);
+      if(method==='POST' && scan) {
+        check(admin,'Organizer access required.',403);
+        const result=features.scan(Number(scan[1]),input.code);
+        broadcast();
+        return send(result);
+      }
       const edit = route.match(/^\/api\/events\/(\d+)$/);
       const register = route.match(/^\/api\/events\/(\d+)\/register$/);
       const cancel = route.match(/^\/api\/registrations\/(\d+)$/);
@@ -238,7 +264,10 @@ function createApp(filename, organizerCode) {
         const duration = Number(input.duration ?? 120);
         check(Number.isInteger(duration) && duration >= 1 && duration <= 1440, 'Duration must be 1 to 1440 minutes.');
         const values = [title, input.category, venue, input.starts, capacity, description, input.closed === true ? 1 : 0, duration];
+        const image = input.poster===undefined ? undefined : features.poster(input.poster);
+        let eventId;
         if (edit) {
+          eventId=Number(edit[1]);
           const id = Number(edit[1]);
           const result = db.prepare(`UPDATE events SET title=?, category=?, venue=?, starts=?,
             capacity=?, description=?, closed=?, duration=?, version=version+1
@@ -247,12 +276,15 @@ function createApp(filename, organizerCode) {
             .run(...values, id, Number(input.version) || 0, Date.now(), id, capacity);
           check(result.changes, 'Check the seat count or reopen the event. It may have changed or started.', 409);
         } else {
-          db.prepare(`INSERT INTO events (title,category,venue,starts,capacity,description,closed,duration)
-            VALUES (?,?,?,?,?,?,?,?)`).run(...values);
+          eventId=db.prepare(`INSERT INTO events (title,category,venue,starts,capacity,description,closed,duration)
+            VALUES (?,?,?,?,?,?,?,?)`).run(...values).lastInsertRowid;
         }
+        if(image===null) db.prepare('DELETE FROM posters WHERE event_id=?').run(eventId);
+        if(image) db.prepare('INSERT OR REPLACE INTO posters VALUES(?,?)').run(eventId,image);
       } else if (method === 'POST' && register) {
-        const name = field(input.name, 'your name', 70);
-        const email = field(input.email, 'your email', 120).toLowerCase();
+        check(!host || user, 'Sign in to register online.',403);
+        const name = field(user?.name || input.name, 'your name', 70);
+        const email = field(user?.email || input.email, 'your email', 120).toLowerCase();
         const roll = field(input.roll, 'your roll number', 32).toUpperCase();
         check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Enter a valid email address.');
         check(/^[A-Z0-9][A-Z0-9_./-]*$/.test(roll), 'Check your roll number. Use letters, digits, _, -, / or .');
@@ -289,12 +321,16 @@ function createApp(filename, organizerCode) {
 }
 
 if (require.main === module) {
-  const folder = path.join(__dirname, 'data');
+  const folder = process.env.DATA_DIR || path.join(__dirname, 'data');
   mkdirSync(folder, { recursive: true });
-  const code = randomBytes(5).toString('hex');
+  const host=process.env.APP_HOST || process.env.RAILWAY_PUBLIC_DOMAIN || '';
+  if(host && !/^[a-z0-9.-]+$/i.test(host)) throw Error('APP_HOST must be a hostname without a protocol or path.');
+  const code = process.env.ADMIN_CODE || randomBytes(5).toString('hex');
+  if(host && code.length<20) throw Error('Set ADMIN_CODE to a random secret of at least 20 characters.');
   const port = Number(process.env.PORT || 3000);
-  const server = createApp(path.join(folder, 'campus.sqlite'), code);
-  server.listen(port, '127.0.0.1', () => {
+  const server = createApp(path.join(folder, 'campus.sqlite'), code, host);
+  server.listen(port, host ? '0.0.0.0' : '127.0.0.1', () => {
+    if(host) return console.log('CampusLoop online at https://'+host);
     console.log(`CampusLoop is running at http://localhost:${port}`);
     console.log(`Organizer code for this session: ${code}`);
     console.log('Keep this terminal open. Press Ctrl+C to stop.');
