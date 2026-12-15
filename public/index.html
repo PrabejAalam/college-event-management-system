@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect x='5' y='5' width='30' height='30' rx='10' transform='rotate(45 20 20)' stroke='%233155e7' fill='none' stroke-width='5'/%3E%3Cpath d='M9 21q5-13 11 0t11-2' fill='none' stroke='%233155e7' stroke-width='5'/%3E%3C/svg%3E">
+  <title>CampusLoop | College Event Management</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap topbar">
+      <a class="brand" href="#explore" aria-label="CampusLoop home">
+        <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="5">
+            <rect x="5" y="5" width="30" height="30" rx="10" transform="rotate(45 20 20)"/>
+            <path d="M9 21q5-13 11 0t11-2"/>
+          </g>
+        </svg>CampusLoop
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#explore" data-icon="explore">Explore</a>
+        <a href="#tickets" data-icon="ticket">My tickets</a>
+        <a href="#saved" data-icon="save">Saved</a>
+        <a href="#organizer" data-icon="panel">Organizer</a>
+      </nav>
+      <span class="status" id="status" role="status">Connecting</span>
+      <button class="primary" id="create" data-icon="plus">Create event</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" id="hero">
+      <svg class="campus" aria-hidden="true" viewBox="0 0 800 300">
+        <use href="/art.svg#campus"/>
+      </svg>
+      <div class="intro">
+        <button id="jumpLive" hidden></button>
+        <h1>What’s on campus?</h1>
+        <p>Discover college events and reserve your spot.</p>
+        <label class="search">
+          <span data-icon="search"></span>
+          <input type="search" id="search" placeholder="Search events or venues" aria-label="Search events or venues">
+        </label>
+      </div>
+    </section>
+
+    <section id="liveEvents" hidden></section>
+    <section aria-labelledby="heading">
+      <div class="toolbar">
+        <h2 id="heading">Upcoming events</h2>
+        <div id="tools">
+          <label class="select">
+            <span data-icon="calendar"></span>
+            <select aria-label="Filter by date" id="dates">
+              <option value="all">All dates</option>
+              <option value="today">Today</option>
+              <option value="week">Next 7 days</option>
+              <option value="month">Next 30 days</option>
+            </select>
+            <span data-icon="down"></span>
+          </label>
+          <div class="switch" role="group" aria-label="Event layout">
+            <button id="grid" title="Grid view" aria-label="Grid view" data-icon="grid" aria-pressed="true"></button>
+            <button id="list" title="List view" aria-label="List view" data-icon="list" aria-pressed="false"></button>
+          </div>
+        </div>
+        <button class="secondary" id="lock" hidden data-icon="lock">Lock organizer</button>
+      </div>
+      <div id="categories" aria-label="Categories" role="group"></div>
+      <div id="overview" hidden></div>
+      <div id="results"><p>Loading events…</p></div>
+    </section>
+  </main>
+  <div id="report"></div>
+  <footer class="wrap">CampusLoop <span>All event times are in IST</span></footer>
+
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <button class="round" id="close" aria-label="Close dialog" data-icon="close"></button>
+    <div id="content"></div>
+    <p id="error" role="alert" hidden></p>
+  </dialog>
+  <div id="message" role="status" hidden></div>
+</body>
+</html>

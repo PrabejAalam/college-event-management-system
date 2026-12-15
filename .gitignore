@@ -1,0 +1,14 @@
+# Local student records and organizer settings
+data/
+*.sqlite*
+*.db*
+.env
+.env.*
+*.csv
+
+# Editor and operating system files
+.vscode/
+.DS_Store
+Thumbs.db
+node_modules/
+*.log
