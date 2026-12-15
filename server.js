@@ -323,7 +323,8 @@ function createApp(filename, organizerCode, host = '') {
 if (require.main === module) {
   const folder = process.env.DATA_DIR || path.join(__dirname, 'data');
   mkdirSync(folder, { recursive: true });
-  const host=process.env.APP_HOST || process.env.RAILWAY_PUBLIC_DOMAIN || '';
+  const host=process.env.APP_HOST || process.env.RENDER_EXTERNAL_HOSTNAME || process.env.RAILWAY_PUBLIC_DOMAIN || '';
+  if(process.env.RENDER==='true' && !host) throw Error('Set APP_HOST to your Render hostname.');
   if(host && !/^[a-z0-9.-]+$/i.test(host)) throw Error('APP_HOST must be a hostname without a protocol or path.');
   const code = process.env.ADMIN_CODE || randomBytes(5).toString('hex');
   if(host && code.length<20) throw Error('Set ADMIN_CODE to a random secret of at least 20 characters.');

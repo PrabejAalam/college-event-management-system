@@ -1,0 +1,13 @@
+# Demo only. Free instances discard local SQLite records on restart.
+services:
+  - type: web
+    name: campusloop-prabej
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: ADMIN_CODE
+        generateValue: true
+      - key: DATA_DIR
+        value: /data

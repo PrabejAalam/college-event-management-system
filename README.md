@@ -113,3 +113,9 @@ Use a single Node 24 service behind HTTPS with a persistent volume. The included
 4. Deploy and open the HTTPS URL. Test a sample student login and ticket from another device. Verify records survive a restart before inviting others. Hosted registration requires a student account.
 
 This is a demo with self-registered email addresses and a shared admin secret. Verify college identities and implement account recovery, individual admin roles, backups, retention and rate limits at the hosting edge before handling real student data. Hosting and storage may incur charges.
+
+## Render demo
+
+From the Render dashboard choose New > Blueprint, connect this GitHub repository and select main. Review render.yaml before deploying. The free configuration uses Docker and generates a private ADMIN_CODE for organizer access. Retrieve it privately from the service's Environment settings. The server reads RENDER_EXTERNAL_HOSTNAME and PORT automatically. If manually creating a Web Service from the repository, select Docker and set ADMIN_CODE to a strong random value of at least 20 characters.
+
+Free Render services lose local SQLite records when they spin down, restart or redeploy. Use fictional data. To retain records, select a paid instance and mount a persistent disk at /data before collecting registrations. See [Render storage](https://render.com/docs/disks).
